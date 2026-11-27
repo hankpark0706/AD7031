@@ -1,0 +1,274 @@
+% ============================================================================
+% AD7031 Week 14 -- SHORT NOTE: joint chance constraints (practical, no proofs, no worked numbers)
+%
+% Promised in class on 11/21: so far every chance constraint held ONE uncertain row (or one per row, week 11
+% recap); this note does several rows that must hold TOGETHER.
+% Source: S. Kucukyavuz, R. Jiang, "Chance-constrained optimization: a review of mixed-integer conic formulations
+%   and applications" (2021), the CCP_Survey.pdf of the week 10 lecture:
+%   Sec 1.1 individual (m = 1) vs joint (m > 1); Sec 2 / eq. (8) the MIP with one binary per scenario shared by all
+%   rows; Sec 2.5 Bonferroni (sum eps_j <= eps, eps_j = eps/m) and CVaR (scalarize the rows);
+% CVaR of the max is the scalarization used here (VaR <= CVaR, max of convex is convex).
+% Notation as the week 11 recap: rows f_i, i in [I]; scenarios xi^s with p_s; z = 1 <=> violation allowed.
+% Revision 11/27 (instructor): "Facts" blocks and the two-depot worked example removed.
+% Revision 11/27b (instructor): Section 2 = military examples, each the joint version of a student's single chance
+%   constraint from class (one repair part; ammunition / operation supply; recon drones).  Sources behind them:
+%   2.1 readiness = system availability: C. C. Sherbrooke, METRIC, Operations Research 16 (1968);
+%       G.-J. van Houtum, B. Kranenburg, Spare Parts Inventory Control under System Availability Constraints (2015)
+%   2.2 M. Kress, M. Penn, M. Polukarov, "The minmax multidimensional knapsack problem with application to a
+%       chance-constrained problem", Naval Research Logistics 54 (2007): a two-period, two-level chance-constrained
+%       problem with recourse, from ammunition supply and resupply of an artillery battalion in a 2-day operation.
+%       The paper's exact rows were not checked (abstract only); the battery x day joint form here is ours.
+%   2.3 P. Beraldi, A. Ruszczynski, "The probabilistic set-covering problem", Operations Research 50 (2002):
+%       covering rows with a random binary right-hand side, satisfied with a prescribed probability.
+%       C. ReVelle, K. Hogan, "The maximum availability location problem", Transportation Science 23 (1989):
+%       servers sited so demand is covered with alpha reliability (per demand point).
+%   2.4 L. Blackmore, M. Ono, B. C. Williams, "Chance-constrained optimal path planning with obstacles",
+%       IEEE Transactions on Robotics 27 (2011): one probability bound for the whole path; Boole's inequality splits
+%       it over obstacles and time steps; M. Ono, B. C. Williams (2008) "iterative risk allocation" optimizes the split.
+%   0.95^20 = 0.358 (twenty independent parts, 95% each).
+% Same house style as OUU_week13_note.tex; self-contained -- no \input.
+% ============================================================================
+\documentclass[10pt]{article}
+
+\usepackage[a4paper, margin=1.9cm]{geometry}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ruleink}{RGB}{18, 68, 140}
+\definecolor{lineA}{RGB}{44, 110, 176}
+\definecolor{redink}{RGB}{198, 38, 38}
+
+\setlength{\parindent}{0pt}
+\pagestyle{plain}
+
+\AtBeginDocument{%
+  \abovedisplayskip=7pt plus 2pt
+  \belowdisplayskip=7pt plus 2pt
+  \abovedisplayshortskip=4pt
+  \belowdisplayshortskip=4pt}
+
+\newcommand{\beat}[2]{%   number, title
+  \par\bigskip\vspace{4pt}
+  {\color{ruleink}\rule{\textwidth}{1pt}}\par\nobreak\vspace{4pt}
+  {\large\bfseries #1.\; #2}\par\nobreak\vspace{6pt}}
+\newcommand{\subbeat}[2]{%   number, title
+  \par\bigskip
+  {\bfseries #1\; #2}\par\nobreak\vspace{2pt}}
+\newenvironment{board}{%
+  \par\vspace{4pt}
+  \begingroup\leftskip=1.3em\relax\parskip=2pt\relax}{%
+  \par\endgroup\vspace{4pt}}
+\newcommand{\bul}{\hangindent=2.6em\hangafter=1\hspace{1.2em}\textbullet\ \ignorespaces}
+
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\xit}{\tilde\xi}
+\newcommand{\CVaR}{\mathrm{CVaR}}
+\newcommand{\VaR}{\mathrm{VaR}}
+
+
+\begin{document}
+
+{\Large\bfseries Week 14 --- Joint Chance Constraints}\\[2pt]
+{\small AD7031 Optimization Under Uncertainty \quad\textbullet\quad Instructor: Prof.\ H.\ Park \quad\textbullet\quad Nov 28, 2026}
+
+% ---------------------------------------------------------------- 1
+\beat{1}{Individual vs joint}
+\begin{board}
+$I$ uncertain rows \ $f_i(x, \xit) \le 0$, \ $i \in [I]$; \ \ tolerance $\varepsilon$
+\vspace{6pt}
+
+\textbf{Def (individual chance constraints)} \qquad $\Prob\big(f_i(x, \xit) \le 0\big) \ge 1 - \varepsilon \quad \forall i \in [I]$
+\vspace{2pt}
+
+\quad each row holds with probability $\ge 1 - \varepsilon$ \ (weeks 10--11)
+\vspace{6pt}
+
+\textbf{Def (joint chance constraint)} \qquad\qquad $\Prob\big(f_i(x, \xit) \le 0 \ \ \forall i \in [I]\big) \ge 1 - \varepsilon$
+\vspace{2pt}
+
+\quad all rows hold \emph{together} with probability $\ge 1 - \varepsilon$
+\vspace{6pt}
+
+\quad the same, written on the worst row: \qquad $\Prob\Big(\displaystyle\max_{i \in [I]} f_i(x, \xit) \le 0\Big) \ge 1 - \varepsilon$
+\end{board}
+
+% ---------------------------------------------------------------- 2
+\beat{2}{Military examples: from one row to all rows}
+
+\subbeat{2.1}{Readiness --- every part of the weapon system}
+\begin{board}
+\textbf{single} {\small (class)}: \ one key repair part, \ stock $x$, \ demand $\xit$ during the operation \qquad $\Prob(\xit \le x) \ge 0.95$
+\vspace{4pt}
+
+\textbf{joint}: \ the $J$ parts of one weapon system, \ stock $x_j$, \ demand $\xit_j$
+\vspace{2pt}
+
+\begin{center}
+$\Prob\big(\xit_j \le x_j \quad \forall j \in [J]\big) \ge 0.95$ \qquad no part missing: \ the system is mission-capable
+\end{center}
+
+\quad $95\%$ per part, \ $20$ independent parts: \ $0.95^{20} \approx 0.36$ \ that none is missing
+\vspace{2pt}
+
+\quad {\small readiness as \emph{system availability}: \ Sherbrooke, METRIC (1968); \ van Houtum \& Kranenburg (2015)}
+\end{board}
+
+\subbeat{2.2}{Ammunition --- every battery, both days}
+\begin{board}
+\textbf{single} {\small (class)}: \ ammunition supply $x$, \ combat consumption $\xit$ \qquad $\Prob(\xit \le x) \ge 0.95$
+\vspace{4pt}
+
+\textbf{joint}: \ artillery battalion, \ batteries $b \in [B]$, \ days $t = 1, 2$; \ delivery $x_{bt}$, \ consumption $\xit_{bt}$
+\vspace{2pt}
+
+\begin{center}
+$\Prob\big(x_{b1} \ge \xit_{b1}, \ \ x_{b1} + x_{b2} \ge \xit_{b1} + \xit_{b2} \quad \forall b \in [B]\big) \ge 0.95$
+\end{center}
+
+\quad no battery runs dry on either day \ --- \ enough in total is not enough at every battery
+\vspace{2pt}
+
+\quad {\small setting: ammunition supply and resupply of an artillery battalion in a 2-day operation}
+\vspace{1pt}
+
+\quad {\small Kress, Penn \& Polukarov, \emph{Naval Research Logistics} (2007)}
+\end{board}
+
+\subbeat{2.3}{Reconnaissance --- every named area of interest (NAI) observed}
+\begin{board}
+\textbf{single} {\small (class)}: \ number of recon drones $x$, \ enemy disposition $\xit$ \qquad $\Prob(\text{reconnaissance succeeds}) \ge 1 - \varepsilon$
+\vspace{4pt}
+
+\textbf{joint}: \ NAIs $i \in [I]$, \ launch sites $j$; \ $x_j \in \{0, 1\}$ \ drone team at site $j$; \ $a_{ij} = 1$ \ if site $j$ reaches NAI $i$
+\vspace{2pt}
+
+\quad $\xit_i \in \{0, 1\}$: \ $1$ if the enemy shows up at NAI $i$
+\vspace{2pt}
+
+\begin{center}
+$\Prob\Big(\displaystyle\sum_{j} a_{ij}\, x_j \ge \xit_i \quad \forall i \in [I]\Big) \ge 1 - \varepsilon$ \qquad every NAI with enemy activity is observed
+\end{center}
+
+\quad same form: \ MEDEVAC helicopters and evacuation zones
+\vspace{2pt}
+
+\quad {\small probabilistic set covering: \ Beraldi \& Ruszczy\'nski, \emph{Operations Research} (2002)}
+\vspace{1pt}
+
+\quad {\small zone by zone (individual): \ ReVelle \& Hogan, \emph{Transportation Science} (1989)}
+\end{board}
+
+\newpage
+
+\subbeat{2.4}{UAV route --- the whole flight clear of every threat zone}
+\begin{board}
+\textbf{single}: \ one waypoint $p$, one threat boundary $a^{\top}p \le b$, \ drift $\tilde w$ \qquad $\Prob\big(a^{\top}(p + \tilde w) \le b\big) \ge 1 - \varepsilon$
+\vspace{4pt}
+
+\textbf{joint}: \ waypoints $p_t$, $t \in [T]$; \ drift $\tilde w_t$; \ safe corridor between threat zones $\{p : a_k^{\top}p \le b_k, \ k \in [K]\}$
+\vspace{2pt}
+
+\begin{center}
+$\Prob\big(a_k^{\top}(p_t + \tilde w_t) \le b_k \quad \forall k \in [K], \ t \in [T]\big) \ge 1 - \varepsilon$ \qquad one probability for the whole flight
+\end{center}
+
+\quad split $\varepsilon$ over boundaries and time steps $=$ Section 4; \ choosing the split well: \emph{iterative risk allocation}
+\vspace{2pt}
+
+\quad {\small Blackmore, Ono \& Williams, \emph{IEEE Transactions on Robotics} (2011); \ Ono \& Williams (2008)}
+\end{board}
+
+% ---------------------------------------------------------------- 3
+\beat{3}{Exact: one binary per scenario, shared by all rows}
+\begin{board}
+$\Prob$ discrete: \ $S$ scenarios $\xi^s$ with probabilities $p_s$ \ (data, samples, SAA)
+\vspace{2pt}
+
+\quad $z_s = 1$: \ scenario $s$ is given up --- \emph{all} rows may fail in it
+\vspace{4pt}
+
+\begin{center}
+\begin{tabular}{c@{\hspace{1.6cm}}c}
+\textbf{individual} & \textbf{joint} \\[4pt]
+$\begin{aligned}
+  & f_i(x, \xi^s) \le M {\color{lineA}z_{is}} && \forall i, s \\
+  & \textstyle\sum_{s} p_s\, {\color{lineA}z_{is}} \le \varepsilon && \forall i \\
+  & z_{is} \in \{0, 1\}
+\end{aligned}$
+&
+$\begin{aligned}
+  & f_i(x, \xi^s) \le M {\color{redink}z_{s}} && \forall i, s \\
+  & \textstyle\sum_{s} p_s\, {\color{redink}z_{s}} \le \varepsilon \\
+  & z_{s} \in \{0, 1\}
+\end{aligned}$ \\[4pt]
+$I \cdot S$ binaries & $S$ binaries
+\end{tabular}
+\end{center}
+\vspace{6pt}
+
+\quad a scenario is kept whole or given up whole \qquad --- \ Gurobi solves the MIP as it is
+\end{board}
+
+\newpage
+
+% ---------------------------------------------------------------- 4
+\beat{4}{Safe 1: split $\varepsilon$ over the rows (Bonferroni)}
+\begin{board}
+pick $\varepsilon_1, \dots, \varepsilon_I \ge 0$ with \ $\varepsilon_1 + \dots + \varepsilon_I \le \varepsilon$, \ then impose \emph{individual} constraints:
+\vspace{2pt}
+
+\begin{center}
+$\Prob\big(f_i(x, \xit) \le 0\big) \ge 1 - \varepsilon_i \qquad \forall i \in [I]$
+\end{center}
+\vspace{2pt}
+
+\quad $\Rightarrow$ \ the joint constraint holds: \qquad
+$\Prob(\text{some row fails}) \;\le\; \displaystyle\sum_{i} \Prob(\text{row } i \text{ fails}) \;\le\; \sum_{i} \varepsilon_i \;\le\; \varepsilon$
+\vspace{4pt}
+
+\quad every tool for one row applies again (week 10 MIP, week 11 CVaR, quantiles); \ usual choice \ $\varepsilon_i = \varepsilon / I$
+\end{board}
+
+% ---------------------------------------------------------------- 5
+\beat{5}{Safe 2: CVaR of the worst row}
+\begin{board}
+$\VaR \le \CVaR$ (week 11), \ applied to \ $\max_i f_i(x, \xit)$:
+\vspace{2pt}
+
+\begin{center}
+$\CVaR_{\varepsilon}\Big[\max_{i \in [I]} f_i(x, \xit)\Big] \le 0 \quad\Rightarrow\quad \Prob\big(f_i(x, \xit) \le 0 \ \ \forall i\big) \ge 1 - \varepsilon$
+\end{center}
+\vspace{2pt}
+
+\quad convex when every $f_i$ is convex in $x$ \ (max of convex functions is convex)
+\vspace{6pt}
+
+\textbf{discrete $\Prob$: an LP} \quad --- \ week 11's CVaR LP with one $u_s$ per scenario, \ $\ge$ every row
+\vspace{2pt}
+
+\begin{center}
+$\begin{aligned}
+  & \beta + \frac{1}{\varepsilon} \sum_{s \in [S]} p_s\, u_s \le 0 \\
+  & u_s \ge f_i(x, \xi^s) - \beta \quad \forall i \in [I], \ s \in [S], \qquad u_s \ge 0
+\end{aligned}$
+\end{center}
+\vspace{4pt}
+
+\quad no binaries, \ but can be very conservative \qquad {\small rows in different units: \ scale them before the max}
+\end{board}
+
+% ---------------------------------------------------------------- 6
+\beat{6}{What to do}
+\begin{board}
+\bul requirement on \emph{all} rows at once: \ write the joint constraint --- not one constraint per row
+\vspace{2pt}
+
+\bul discrete $\Prob$: \ the joint MIP, one binary per scenario
+\vspace{2pt}
+
+\bul MIP too big: \ Bonferroni or CVaR of the worst row \ --- \ both safe, \ both may overpay
+\end{board}
+
+\end{document}

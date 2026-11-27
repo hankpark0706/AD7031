@@ -1,0 +1,390 @@
+% ============================================================================
+% AD7031 Week 13-14 -- LECTURE NOTE: two-stage stochastic programs, LAP only
+%
+% Replaces the 15-page first version (11/27, instructor): kept its Sections 1 -> 2 -> 4, and of the examples only the
+% LAP.  The LAP is now built up the way OL7014 week 6 ("Deterministic Location-Allocation Problem", week06-note.pdf)
+% does it: first the deterministic LAP, where the flow-conservation row is explained
+%   outflow - inflow = net supply,   net supply = stock - demand + unmet demand - surplus,
+% then the two-stage LAP that it motivates.  Dropped from the first version: assembly / capacity-expansion examples,
+% (relatively) complete recourse, RP/EV/EEV/WS/VSS/EVPI, non-anticipativity, SAA, integer recourse.  That version is
+% on branch week13-14-two-stage-note of the private repo optimization-under-uncertainty-course.
+% Letters: the LAP keeps the AD7031 / dashboard / notebook letters (c open, f stock, d transport, u unmet,
+% o surplus, b budget, K depots); the surplus s_i of the OL7014 row is back, with o_i = 0 in the toy.  Because s is
+% the surplus, scenarios are indexed n in [N] (as in the dashboard), not s in [S].
+% Toy (same as the full note): road A - B - C, d = 4 on A-B, 5 on B-C, c_i = 100, f_i = 10, u_i = 60, o_i = 0,
+% b = 100, K = 2.  Deterministic LAP with the forecast (20, 10, 20): open A, C, r = 30, 20, ship 10 A->B, 740.
+% Two-stage, scenarios A hit (50,10,0) 0.4 / C hit (0,10,50) 0.4 / calm (0,10,0) 0.2: open B, r_B = 60, 880
+% (Q = 200 / 250 / 0).  The forecast plan on the three scenarios: 700 + 632 = 1332.  36 variables, 14 constraints.
+% All solved with gurobipy (surplus variable, o = 0) and checked by hand; unique optima.
+% Same house style as OUU_week13_note.tex; self-contained -- no \input.
+% ============================================================================
+\documentclass[10pt]{article}
+
+\usepackage[a4paper, margin=1.9cm]{geometry}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ruleink}{RGB}{18, 68, 140}
+\definecolor{lineA}{RGB}{44, 110, 176}
+\definecolor{lineB}{RGB}{168, 96, 32}
+\definecolor{redink}{RGB}{198, 38, 38}
+\definecolor{grnink}{RGB}{22, 118, 62}
+
+\setlength{\parindent}{0pt}
+\pagestyle{plain}
+
+\AtBeginDocument{%
+  \abovedisplayskip=7pt plus 2pt
+  \belowdisplayskip=7pt plus 2pt
+  \abovedisplayshortskip=4pt
+  \belowdisplayshortskip=4pt}
+
+\newcommand{\beat}[2]{%   number, title
+  \par\bigskip\vspace{4pt}
+  {\color{ruleink}\rule{\textwidth}{1pt}}\par\nobreak\vspace{4pt}
+  {\large\bfseries #1.\; #2}\par\nobreak\vspace{6pt}}
+\newcommand{\subbeat}[2]{%   number, title
+  \par\bigskip
+  {\bfseries #1\; #2}\par\nobreak\vspace{2pt}}
+\newenvironment{board}{%
+  \par\vspace{4pt}
+  \begingroup\leftskip=1.3em\relax\parskip=2pt\relax}{%
+  \par\endgroup\vspace{4pt}}
+\newcommand{\bul}{\hangindent=2.6em\hangafter=1\hspace{1.2em}\textbullet\ \ignorespaces}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\xit}{\tilde\xi}
+
+% ---- the toy road A - B - C --------------------------------------------------
+%   \road{scale}{label under A}{label under B}{label under C}{fill A}{fill B}{fill C}
+\newcommand{\road}[7]{%
+\begin{tikzpicture}[font=\small, x=#1cm, y=1cm,
+  nd/.style={circle, draw, thick, minimum size=0.62cm, inner sep=0pt}]
+  \node[nd, fill=#5] (A) at (0,0) {$A$};
+  \node[nd, fill=#6] (B) at (2.4,0) {$B$};
+  \node[nd, fill=#7] (C) at (4.8,0) {$C$};
+  \draw[<->, thick] (A) -- node[above] {$4$} (B);
+  \draw[<->, thick] (B) -- node[above] {$5$} (C);
+  \node[below=2pt of A, align=center] {#2};
+  \node[below=2pt of B, align=center] {#3};
+  \node[below=2pt of C, align=center] {#4};
+\end{tikzpicture}}
+
+
+\begin{document}
+
+{\Large\bfseries Week 13--14 --- Two-Stage Stochastic Programs}\\[2pt]
+{\small AD7031 Optimization Under Uncertainty \quad\textbullet\quad Instructor: Prof.\ H.\ Park \quad\textbullet\quad Nov 21 \& 28, 2026}
+
+% ---------------------------------------------------------------- 1
+\beat{1}{Two stages: here-and-now, then recourse}
+\begin{board}
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth,
+  dec/.style={rectangle, draw, thick, fill=lineA!14, minimum width=0.9cm, minimum height=0.6cm},
+  unc/.style={circle, draw, thick, fill=redink!12, minimum size=0.75cm, inner sep=0pt}]
+  \node[dec] (x) at (0,0) {$x$};
+  \foreach \s/\yy in {1/1.3, 2/0, 3/-1.3} {
+    \node[unc] (xi\s) at (3.6,\yy) {$\xi^{\s}$};
+    \node[dec] (y\s) at (7.0,\yy) {$y_{\s}$};
+    \draw[->, thick] (x) -- node[above, sloped, pos=0.55] {$p_{\s}$} (xi\s);
+    \draw[->, thick] (xi\s) -- (y\s);
+    \node[anchor=west] at (7.6,\yy) {cost $q(\xi^{\s})^{\top} y_{\s}$};
+  }
+  \node[below=6pt of x, align=center] {cost $c^{\top}x$};
+  \node[align=center] at (0,2.35) {\textbf{Stage 1}\\here-and-now};
+  \node[align=center] at (3.6,2.35) {\textbf{realization}\\of $\xit$};
+  \node[align=center] at (7.0,2.35) {\textbf{Stage 2}\\recourse};
+\end{tikzpicture}
+\end{center}
+\vspace{4pt}
+
+\bul $x$ \ : \ \textbf{first-stage decision} \quad --- \ chosen before $\xit$ is revealed; \ the same $x$ for every outcome
+\vspace{2pt}
+
+\bul $y = y(\xi)$ \ : \ \textbf{second-stage (recourse) decision} \quad --- \ chosen after; \ one $y$ per outcome
+\vspace{6pt}
+
+\textbf{e.g.\ disaster relief} \quad open depots, stock supplies \quad $\longrightarrow$ \quad disaster \quad $\longrightarrow$ \quad ship supplies, count the shortage
+\end{board}
+
+% ---------------------------------------------------------------- 2
+\beat{2}{The two-stage stochastic program}
+\begin{board}
+\textbf{Def (two-stage stochastic program)}
+\vspace{2pt}
+
+\begin{center}
+{\setlength{\fboxsep}{7pt}\fbox{%
+$\begin{aligned}
+  \min_{x \in \mathcal{X}}\quad & c^{\top}x + \E_{\Prob}\big[{\color{redink}Q(x, \xit)}\big] \\[6pt]
+  \text{where}\quad & {\color{redink}Q(x, \xi)} = \begin{aligned}[t]
+      \min_{y}\ \ & q(\xi)^{\top}y \\
+      \text{s.t.}\ \ & W y = h(\xi) - T(\xi)\,x \\
+                     & y \ge 0
+    \end{aligned}
+\end{aligned}$}}
+\qquad {\color{redink}recourse function}
+\end{center}
+\vspace{4pt}
+
+\quad $Q : \mathbb{R}^{n_1} \times \mathbb{R}^{k} \to \mathbb{R} \cup \{-\infty, +\infty\}$ \quad --- \ takes $x$ and one outcome $\xi$, returns the cheapest stage-2 cost
+\vspace{4pt}
+
+\quad $W$ \ : \ recourse matrix \qquad $T(\xi)$ \ : \ technology matrix \qquad $h(\xi)$ \ : \ right-hand side
+\vspace{3pt}
+
+\quad \textbf{fixed recourse:} \ $W$ does not depend on $\xi$ \ (this course)
+\end{board}
+
+\newpage
+
+% ---------------------------------------------------------------- 3
+\beat{3}{Finitely many scenarios: the extensive form}
+\begin{board}
+\textbf{assume $\Prob$ is discrete:} \ $\xit$ takes $N$ values $\xi^n$ with probabilities $p_n$, \ $n \in [N]$;
+\quad write \ $T_n = T(\xi^n)$, \ $h_n = h(\xi^n)$
+\vspace{4pt}
+
+\begin{center}
+$\begin{aligned}
+  \min_{x \in \mathcal{X}}\ c^{\top}x + \E_{\Prob}\big[Q(x, \xit)\big]
+  &= \min_{x \in \mathcal{X}}\ c^{\top}x + \sum_{n \in [N]} p_n\, Q(x, \xi^n) \\
+  &= \min_{x \in \mathcal{X}}\ c^{\top}x + \sum_{n \in [N]} p_n \min_{y_n}\Big\{\, q(\xi^n)^{\top}y_n \;:\; W y_n = h_n - T_n x, \ y_n \ge 0 \,\Big\}
+\end{aligned}$
+\end{center}
+\vspace{2pt}
+
+\quad the inner $\min$'s join the outer $\min$: \ one copy $y_n$ per scenario
+\vspace{4pt}
+
+\begin{center}
+{\setlength{\fboxsep}{7pt}\fbox{%
+$\begin{aligned}
+  \min_{x,\, y_1, \dots, y_N}\quad & c^{\top}x + \sum_{n \in [N]} p_n\, q(\xi^n)^{\top}y_n \\
+  \text{s.t.}\quad & x \in \mathcal{X} \\
+                   & T_n\, x + W y_n = h_n, \quad y_n \ge 0 \qquad \forall n \in [N]
+\end{aligned}$}}
+\qquad \textbf{extensive form} \ (deterministic equivalent)
+\end{center}
+\vspace{4pt}
+
+\quad an LP \ (a MIP if some $x_j$ are integer) \ --- \ Gurobi solves it as it is; \quad size grows linearly with $N$
+\vspace{6pt}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, x=1cm, y=1cm,
+  blk/.style={draw, thick, minimum height=0.55cm, inner sep=0pt}]
+  \node at (0.5,0.45) {$x$};
+  \node at (1.75,0.45) {$y_1$};
+  \node at (3.05,0.45) {$y_2$};
+  \node at (4.35,0.45) {$\cdots$};
+  \node at (5.65,0.45) {$y_N$};
+  \node[blk, fill=lineA!18, minimum width=1cm] at (0.5,-0.3) {$\mathcal{X}$};
+  \node[blk, fill=redink!14, minimum width=1cm] at (0.5,-1.0) {$T_1$};
+  \node[blk, fill=redink!14, minimum width=1cm] at (0.5,-1.7) {$T_2$};
+  \node at (0.5,-2.35) {$\vdots$};
+  \node[blk, fill=redink!14, minimum width=1cm] at (0.5,-3.0) {$T_N$};
+  \node[blk, fill=grnink!18, minimum width=1.1cm] at (1.75,-1.0) {$W$};
+  \node[blk, fill=grnink!18, minimum width=1.1cm] at (3.05,-1.7) {$W$};
+  \node at (4.35,-2.35) {$\ddots$};
+  \node[blk, fill=grnink!18, minimum width=1.1cm] at (5.65,-3.0) {$W$};
+  \draw[thin, gray] (-0.1,0.15) rectangle (6.3,-3.4);
+  \node at (6.9,-1.0) {$= h_1$};
+  \node at (6.9,-1.7) {$= h_2$};
+  \node at (6.9,-3.0) {$= h_N$};
+\end{tikzpicture}
+\end{center}
+\vspace{2pt}
+
+\quad the scenarios share only $x$; \ blank $=$ zero
+\end{board}
+
+\newpage
+
+% ---------------------------------------------------------------- 4
+\beat{4}{The deterministic location--allocation problem (LAP)}
+\begin{board}
+pre-position relief supplies on a road network, then ship them \ --- \ demand \emph{known} for now
+\vspace{6pt}
+
+\textbf{Data} \quad graph $G = (V, E)$: \ nodes $i \in V$, \ arcs $(i, j) \in E$ \ (each road in both directions)
+\vspace{2pt}
+
+\quad $\xi_i$ \ demand at node $i$ \qquad $b$ \ budget on the total stock \qquad $K$ \ at most $K$ depots
+\vspace{2pt}
+
+\quad costs: \ $c_i$ \ open a depot at $i$ \qquad $f_i$ \ per unit stocked at $i$ \qquad $d_{ij}$ \ per unit shipped on $(i, j)$
+\vspace{2pt}
+
+\quad \hphantom{costs: \ }$u_i$ \ per unit of unmet demand at $i$ \qquad $o_i$ \ per unit of surplus at $i$
+\vspace{6pt}
+
+\textbf{Decisions} \quad $x_i \in \{0, 1\}$ \ open a depot; \qquad $r_i \ge 0$ \ stock; \qquad $y_{ij} \ge 0$ \ units shipped on $(i, j)$
+\vspace{2pt}
+
+\quad $q_i$ \ unmet demand; \qquad $s_i$ \ surplus
+\vspace{8pt}
+
+\textbf{Flow conservation} \quad at every node:
+\vspace{2pt}
+
+\begin{center}
+$\displaystyle \underbrace{\sum_{j} y_{ij}}_{\text{outflow}} - \underbrace{\sum_{j} y_{ji}}_{\text{inflow}} \;=\; \text{net supply at } i \qquad \forall i \in V$
+\end{center}
+\vspace{2pt}
+
+\quad net supply: \ stock placed there, minus demand --- plus two slacks so the row always balances:
+\vspace{2pt}
+
+\begin{center}
+$\text{net supply at } i \;=\; \underbrace{r_i}_{\text{decision}} \;-\; \underbrace{\xi_i}_{\text{data}} \;+\; \underbrace{q_i}_{\text{unmet demand}} \;-\; \underbrace{s_i}_{\text{surplus}}$
+\end{center}
+\vspace{6pt}
+
+\begin{center}
+$\begin{aligned}
+  \min_{x, r, y, q, s}\quad & \underbrace{\sum_{i} c_i x_i}_{\text{open}} + \underbrace{\sum_{i} f_i r_i}_{\text{stock}}
+     + \underbrace{\sum_{(i,j) \in E} d_{ij} y_{ij}}_{\text{transport}} + \underbrace{\sum_{i} u_i q_i}_{\text{unmet}} + \underbrace{\sum_{i} o_i s_i}_{\text{surplus}} \\[2pt]
+  \text{s.t.}\quad & \textstyle\sum_{j} y_{ij} - \sum_{j} y_{ji} = r_i - \xi_i + q_i - s_i && \forall i \in V \quad \text{[flow conservation]} \\
+                   & \textstyle\sum_{i} r_i \le b && \text{[budget]} \\
+                   & r_i \le b\, x_i && \forall i \in V \quad \text{[stock only where open]} \\
+                   & \textstyle\sum_{i} x_i \le K && \text{[at most $K$ depots]} \\
+                   & y, r, s \ge 0, \quad 0 \le q_i \le \xi_i, \quad x_i \in \{0, 1\}
+\end{aligned}$
+\end{center}
+\end{board}
+
+\subbeat{4.1}{The toy}
+\begin{board}
+\begin{center}
+\road{1}{$\xi_A = 20$}{$\xi_B = 10$}{$\xi_C = 20$}{white}{white}{white}
+\end{center}
+\vspace{2pt}
+
+\quad $d_{ij} = 4$ on $A$--$B$, \ $5$ on $B$--$C$ \ (both directions); \quad $c_i = 100$, \ $f_i = 10$, \ $u_i = 60$, \ $o_i = 0$; \quad $b = 100$, \ $K = 2$
+\vspace{2pt}
+
+\quad demand $= $ the forecast $(20, 10, 20)$
+\vspace{4pt}
+
+\begin{center}
+$\begin{aligned}
+  y_{AB} - y_{BA} &= r_A - 20 + q_A - s_A && \text{[node $A$]} \\
+  (y_{BA} + y_{BC}) - (y_{AB} + y_{CB}) &= r_B - 10 + q_B - s_B && \text{[node $B$]} \\
+  y_{CB} - y_{BC} &= r_C - 20 + q_C - s_C && \text{[node $C$]}
+\end{aligned}$
+\end{center}
+\vspace{4pt}
+
+\quad \textbf{optimum:} \ open $A$ and $C$, \ $r_A = 30$, \ $r_C = 20$, \ ship $10$ from $A$ to $B$
+\vspace{2pt}
+
+\qquad cost \ $200 + 10 \cdot 50 + 4 \cdot 10 = 740$
+\end{board}
+
+\newpage
+
+% ---------------------------------------------------------------- 5
+\beat{5}{The two-stage LAP}
+\begin{board}
+the depots must be opened and stocked \emph{before} the disaster; \ the demand is known only \emph{after}
+\vspace{2pt}
+
+\quad the forecast $(20, 10, 20)$ is an average: \ the disaster hits $A$, \ or $C$, \ or nothing
+\vspace{6pt}
+
+\textbf{Stage 1} (here-and-now) \quad $x_i$ open, \ $r_i$ stock
+\vspace{2pt}
+
+\textbf{Stage 2} (after $\xi$ is seen) \quad $y_{ij}$ ship, \ $q_i$ unmet, \ $s_i$ surplus
+\vspace{4pt}
+
+\begin{center}
+$\begin{aligned}
+  \min_{x,\, r}\quad & \sum_{i} c_i x_i + \sum_{i} f_i r_i + \E_{\Prob}\big[Q(r, \xit)\big] \\
+  \text{s.t.}\quad & \textstyle\sum_{i} r_i \le b, \qquad r_i \le b\, x_i \quad \forall i, \qquad \sum_{i} x_i \le K, \qquad x_i \in \{0, 1\}, \ r_i \ge 0
+\end{aligned}$
+\end{center}
+\vspace{2pt}
+
+\begin{center}
+$\begin{aligned}
+  \text{where}\quad Q(r, \xi) = \min_{y,\, q,\, s}\quad & \sum_{(i,j) \in E} d_{ij} y_{ij} + \sum_{i} u_i q_i + \sum_{i} o_i s_i \\
+  \text{s.t.}\quad & \textstyle\sum_{j} y_{ij} - \sum_{j} y_{ji} = r_i - \xi_i + q_i - s_i && \forall i \in V \\
+                   & y, s \ge 0, \quad 0 \le q_i \le \xi_i
+\end{aligned}$
+\end{center}
+\vspace{2pt}
+
+\quad the same flow conservation as Section 4, \ solved once per outcome $\xi$; \ \ $x$ enters stage 2 only through $r$
+\vspace{6pt}
+
+\begin{center}
+\begin{tabular}{c l c c c c}
+  $n$ & & $p_n$ & $\xi^n_A$ & $\xi^n_B$ & $\xi^n_C$ \\ \hline
+  1 & $A$ hit & $0.4$ & $50$ & $10$ & $0$ \\
+  2 & $C$ hit & $0.4$ & $0$ & $10$ & $50$ \\
+  3 & calm    & $0.2$ & $0$ & $10$ & $0$
+\end{tabular}
+\qquad\quad mean $= (20, 10, 20)$, \ the forecast of Section 4
+\end{center}
+\end{board}
+
+\subbeat{5.1}{Extensive form of the toy}
+\begin{board}
+one $(x, r)$; \ one copy $(y^n, q^n, s^n)$ per scenario \ (Section 3)
+\vspace{2pt}
+
+\begin{center}
+$\begin{aligned}
+  \min\quad & 100\,(x_A + x_B + x_C) + 10\,(r_A + r_B + r_C) \\
+            & + \sum_{n=1}^{3} p_n \Big[\, 4\,(y^n_{AB} + y^n_{BA}) + 5\,(y^n_{BC} + y^n_{CB}) + 60\,(q^n_A + q^n_B + q^n_C) \,\Big] \\[4pt]
+  \text{s.t.}\quad & r_A + r_B + r_C \le 100, \qquad r_i \le 100\, x_i, \qquad x_A + x_B + x_C \le 2 \\[2pt]
+                   & \left.\begin{aligned}
+                       & y^n_{AB} - y^n_{BA} = r_A - \xi^n_A + q^n_A - s^n_A \\
+                       & (y^n_{BA} + y^n_{BC}) - (y^n_{AB} + y^n_{CB}) = r_B - \xi^n_B + q^n_B - s^n_B \\
+                       & y^n_{CB} - y^n_{BC} = r_C - \xi^n_C + q^n_C - s^n_C \\
+                       & 0 \le q^n_i \le \xi^n_i, \quad y^n, s^n \ge 0
+                     \end{aligned}\ \right\}\quad n = 1, 2, 3 \\[2pt]
+                   & x_i \in \{0, 1\}, \quad r_i \ge 0
+\end{aligned}$
+\end{center}
+\vspace{2pt}
+
+\quad $6 + 3 \times 10 = 36$ variables ($3$ binary), \ $14$ constraints
+\vspace{6pt}
+
+\textbf{optimum} \quad open $B$ only, \ $r_B = 60$ \qquad first-stage cost \ $100 + 600 = 700$
+\vspace{2pt}
+
+\begin{center}
+\begin{tabular}{l l c c}
+  $n$ & shipments & unmet / surplus & $Q(r, \xi^n)$ \\ \hline
+  $A$ hit & $50$: \ $B \to A$ & --- & $4 \cdot 50 = 200$ \\
+  $C$ hit & $50$: \ $B \to C$ & --- & $5 \cdot 50 = 250$ \\
+  calm    & --- & surplus $50$ at $B$ & $0$
+\end{tabular}
+\\[8pt]
+$700 + 0.4 \cdot 200 + 0.4 \cdot 250 + 0.2 \cdot 0 = 880$
+\end{center}
+\vspace{6pt}
+
+\begin{center}
+\begin{tabular}{c@{\hspace{1.6cm}}c}
+\road{0.62}{}{\small $r_B = 60$}{}{white}{lineA!35}{white} &
+\road{0.62}{\small $r_A = 30$}{}{\small $r_C = 20$}{lineB!35}{white}{lineB!35} \\[2pt]
+{\color{lineA}\textbf{two-stage plan}}: \ one hub & {\color{lineB}\textbf{deterministic plan}} (Section 4): \ two depots
+\end{tabular}
+\end{center}
+\vspace{4pt}
+
+\quad the deterministic plan on the three scenarios: \ $700 + 632 = 1332$ \ --- \ whichever end is hit is $10$ short
+\end{board}
+
+\end{document}
