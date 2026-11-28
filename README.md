@@ -29,7 +29,7 @@ dashboards, and Colab-ready notebooks, updated weekly as the course progresses.
 | 11 | 11/7 | Risk measures 1 | [week11](lecture-notes/OUU_week11_note.pdf) | [portfolio dashboard](demos/portfolio_dashboard.py) | | **[HW#2 solution](homework/hw02-sol.pdf)** |
 | 12 | 11/14 | Risk measures 2 | [week11](lecture-notes/OUU_week11_note.pdf) | | | **[HW#3](homework/hw03.pdf) out** (due 11/28) |
 | 13 | 11/21 | Two-stage models 1 | [week13](lecture-notes/OUU_week13_note.pdf) | | | |
-| 14 | 11/28 | Two-stage models 2 | [week13](lecture-notes/OUU_week13_note.pdf) · [joint chance](lecture-notes/OUU_week14_joint_chance_note.pdf) | | | |
+| 14 | 11/28 | Two-stage models 2 | [week13](lecture-notes/OUU_week13_note.pdf) · [joint chance](lecture-notes/OUU_week14_joint_chance_note.pdf) | | | **[HW#3 solution](homework/hw03-sol.pdf)** |
 | 15 | 12/5 | Two-stage models 3 | | | | |
 | 16 | 12/12 | **Final exam** | | | | Written exam |
 
